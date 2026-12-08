@@ -37,7 +37,7 @@
 </style>
 </head>
 <body>
-<header><b>Haustür</b> · <span id="sub">verbinde …</span> <small style="color:#444">v5</small></header>
+<header><b>Haustür</b> · <span id="sub">verbinde …</span> <small style="color:#444">v6</small><div id="diag" style="font-size:11px;color:#666;margin-top:4px"></div></header>
 
 <div class="stage" id="stage">
   <video id="door" autoplay playsinline></video>
@@ -125,6 +125,7 @@
           }
           document.body.classList.add('live');
           $('sub').textContent = 'verbunden';
+          startDiag(s);
           var pr = $('door').play();
           if (pr && pr.catch) pr.catch(function () { $('tap').style.display = 'flex'; });
         });
@@ -137,6 +138,29 @@
       });
     })
     .catch(function () { end('Verbindung fehlgeschlagen.'); });
+
+  // Messanzeige: kommen Bilddaten an? (hilft bei der Fehlersuche)
+  function startDiag(s) {
+    var iv = setInterval(function () {
+      if (ended) { clearInterval(iv); return; }
+      var v = $('door'), vt = s.getVideoTracks();
+      var txt = 'Bildspuren: ' + vt.length + (vt[0] ? ' (' + vt[0].readyState + (vt[0].muted ? ', stumm' : '') + ')' : '') +
+        ' · Größe: ' + v.videoWidth + '×' + v.videoHeight;
+      var pc = call && call.peerConnection;
+      if (!pc || !pc.getStats) { $('diag').textContent = txt; return; }
+      pc.getStats().then(function (rep) {
+        var codecs = {}, inV = null;
+        rep.forEach(function (r) {
+          if (r.type === 'codec') codecs[r.id] = r.mimeType;
+          if (r.type === 'inbound-rtp' && (r.kind === 'video' || r.mediaType === 'video')) inV = r;
+        });
+        if (inV) txt += ' · Bilder: ' + (inV.framesDecoded || 0) + '/' + (inV.framesReceived || 0) +
+          ' · ' + Math.round((inV.bytesReceived || 0) / 1024) + ' KB · ' + (codecs[inV.codecId] || '?');
+        else txt += ' · kein Videoempfang';
+        $('diag').textContent = txt;
+      }).catch(function () { $('diag').textContent = txt; });
+    }, 1500);
+  }
 
   $('tapBtn').addEventListener('click', function () { $('door').play(); $('tap').style.display = 'none'; });
   $('mute').addEventListener('click', function () {
