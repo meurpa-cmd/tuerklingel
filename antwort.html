@@ -142,7 +142,8 @@
         ctrl.on('open', function () {
           pinger = setInterval(function () { try { ctrl.send('ping'); } catch (e) {} }, 1000);
         });
-        ctrl.on('close', function () { end('Gespräch beendet.'); });
+        ctrl.on('close', function () { clearInterval(pinger); });   // Steuerleitung weg ≠ Gespräch weg
+        ctrl.on('error', function () { clearInterval(pinger); });
         call = peer.call(room, out, {
           constraints: { offerToReceiveAudio: true, offerToReceiveVideo: true },
           sdpTransform: preferVP8
@@ -165,8 +166,8 @@
           var pa = $('doorAudio').play();
           if (pa && pa.catch) pa.catch(function () { $('tap').style.display = 'flex'; });
         });
-        call.on('close', function () { end('Gespräch beendet.'); });
-        call.on('error', function () { end('Verbindung unterbrochen.'); });
+        call.on('close', function () { end('Gespräch beendet (vom Tablet).'); });
+        call.on('error', function (e) { end('Verbindung unterbrochen (' + (e && (e.type || e.message) || 'Fehler') + ').'); });
         setTimeout(function () { if (!document.body.classList.contains('live') && !ended) end('Keine Verbindung – das Klingeln ist schon abgelaufen oder das Gespräch wurde beendet.'); }, 15000);
       });
       peer.on('error', function (e) {
