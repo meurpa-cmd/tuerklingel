@@ -37,7 +37,7 @@
 </style>
 </head>
 <body>
-<header><b>Haustür</b> · <span id="sub">verbinde …</span> <small style="color:#444">v9</small><div id="diag" style="font-size:11px;color:#666;margin-top:4px;display:none"></div></header>
+<header><b>Haustür</b> · <span id="sub">verbinde …</span> <small style="color:#444">v10</small><div id="diag" style="font-size:11px;color:#666;margin-top:4px;display:none"></div></header>
 
 <div class="stage" id="stage">
   <video id="door" autoplay playsinline muted></video>
@@ -91,6 +91,24 @@
   if (!room) { show('Kein Klingeln gefunden. Bitte die Benachrichtigung antippen.'); $('sub').textContent = '–'; return; }
 
 
+  // VP8 als bevorzugtes Bildformat: damit klappt es mit dem alten Tablet sicher
+  // (H.264 vom alten Tablet-Encoder kann auf manchen Handys schwarz bleiben).
+  function preferVP8(sdp) {
+    try {
+      var lines = sdp.split('\r\n'), mi = -1, vp8 = [];
+      for (var i = 0; i < lines.length; i++) {
+        if (lines[i].indexOf('m=video') === 0) mi = i;
+        var m = lines[i].match(/^a=rtpmap:(\d+) VP8\/90000/i);
+        if (m) vp8.push(m[1]);
+      }
+      if (mi < 0 || !vp8.length) return sdp;
+      var parts = lines[mi].split(' '), head = parts.slice(0, 3), pts = parts.slice(3);
+      var rest = pts.filter(function (p) { return vp8.indexOf(p) < 0; });
+      lines[mi] = head.concat(vp8.filter(function (p) { return pts.indexOf(p) >= 0; }), rest).join(' ');
+      return lines.join('\r\n');
+    } catch (e) { return sdp; }
+  }
+
   // Ohne Mikrofon-Erlaubnis trotzdem sehen und hören: dann wird eine stumme Tonspur gesendet.
   function silentStream() {
     var ac = new (window.AudioContext || window.webkitAudioContext)();
@@ -125,7 +143,10 @@
           pinger = setInterval(function () { try { ctrl.send('ping'); } catch (e) {} }, 1000);
         });
         ctrl.on('close', function () { end('Gespräch beendet.'); });
-        call = peer.call(room, out, { constraints: { offerToReceiveAudio: true, offerToReceiveVideo: true } });
+        call = peer.call(room, out, {
+          constraints: { offerToReceiveAudio: true, offerToReceiveVideo: true },
+          sdpTransform: preferVP8
+        });
         if (!call) return end('Die Klingel ist nicht mehr erreichbar.');
         call.on('stream', function (s) {
           // Bild stumm abspielen (das erlaubt jeder Browser sofort), Ton getrennt
@@ -156,8 +177,7 @@
 
   // Messanzeige: kommen Bilddaten an? (hilft bei der Fehlersuche)
   function startDiag(s) {
-    // Nur sichtbar mit &debug in der Adresse
-    if (!/debug/.test(location.hash)) return;
+    // Vorübergehend immer sichtbar (Fehlersuche Handy)
     $('diag').style.display = 'block';
     var iv = setInterval(function () {
       if (ended) { clearInterval(iv); return; }
@@ -190,15 +210,11 @@
   $('hangup').addEventListener('click', function () { end('Aufgelegt.'); });
   window.addEventListener('pagehide', function () { end('Aufgelegt.'); });
 
-  // Fenster weggewischt oder zu einer anderen App gewechselt → nach 2 s auflegen
-  var hideTimer = null;
+  // Kein Auflegen beim bloßen Verstecken (das löste beim Öffnen aus der Benachrichtigung
+  // fälschlich aus). Wird das Fenster wirklich geschlossen, merkt das Tablet es über die
+  // fehlenden Lebenszeichen.
   document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'hidden') {
-      hideTimer = setTimeout(function () { end('Aufgelegt (Fenster geschlossen).'); }, 2000);
-    } else {
-      clearTimeout(hideTimer);
-      requestWake();
-    }
+    if (document.visibilityState === 'visible') requestWake();
   });
 
   // Bildschirm während des Gesprächs anlassen, damit nicht versehentlich aufgelegt wird
