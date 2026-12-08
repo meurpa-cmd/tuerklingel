@@ -117,7 +117,7 @@
 <body>
 
 <div id="setup">Nicht eingerichtet: Kanal fehlt in der Adresse (#t=…)</div>
-<div id="ver" style="position:fixed;right:1vw;top:.8vh;font-size:1.6vh;color:#444">v17</div>
+<div id="ver" style="position:fixed;right:1vw;top:.8vh;font-size:1.6vh;color:#444">v18</div>
 
 <header class="name">
   <small>Willkommen</small>
@@ -205,9 +205,11 @@
   });
   document.addEventListener('touchmove', function (e) { e.preventDefault(); }, { passive: false });
 
-  // Bildschirm wach halten
+  // Bildschirm wach halten – aber nicht in Fully: dort steuert Fully den Bildschirm
+  // (Bildschirm-aus-Timer + Bewegungserkennung), ein Wake-Lock würde das blockieren.
   var wakeLock = null;
   function keepAwake() {
+    if (window.fully) return;
     if ('wakeLock' in navigator && document.visibilityState === 'visible') {
       navigator.wakeLock.request('screen').then(function (l) { wakeLock = l; }).catch(function () {});
     }
