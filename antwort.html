@@ -37,7 +37,7 @@
 </style>
 </head>
 <body>
-<header><b>Haustür</b> · <span id="sub">verbinde …</span> <small style="color:#444">v10</small><div id="diag" style="font-size:11px;color:#666;margin-top:4px;display:none"></div></header>
+<header><b>Haustür</b> · <span id="sub">verbinde …</span> <small style="color:#444">v11</small><div id="diag" style="font-size:11px;color:#666;margin-top:4px;display:none"></div></header>
 
 <div class="stage" id="stage">
   <video id="door" autoplay playsinline muted></video>
@@ -187,14 +187,27 @@
       var pc = call && call.peerConnection;
       if (!pc || !pc.getStats) { $('diag').textContent = txt; return; }
       pc.getStats().then(function (rep) {
-        var codecs = {}, inV = null;
+        var codecs = {}, inV = null, inA = null, pair = null, cands = {};
         rep.forEach(function (r) {
           if (r.type === 'codec') codecs[r.id] = r.mimeType;
           if (r.type === 'inbound-rtp' && (r.kind === 'video' || r.mediaType === 'video')) inV = r;
+          if (r.type === 'inbound-rtp' && (r.kind === 'audio' || r.mediaType === 'audio')) inA = r;
+          if (r.type === 'candidate-pair' && r.nominated && r.state === 'succeeded') pair = r;
+          if (r.type === 'local-candidate' || r.type === 'remote-candidate') cands[r.id] = r.candidateType;
         });
         if (inV) txt += ' · Bilder: ' + (inV.framesDecoded || 0) + '/' + (inV.framesReceived || 0) +
           ' · ' + Math.round((inV.bytesReceived || 0) / 1024) + ' KB · ' + (codecs[inV.codecId] || '?');
         else txt += ' · kein Videoempfang';
+        txt += ' · Ton: ' + (inA ? Math.round((inA.bytesReceived || 0) / 1024) + ' KB' : '–');
+        if (pair) txt += ' · Weg: ' + cands[pair.localCandidateId] + '/' + cands[pair.remoteCandidateId];
+        var rd = pc.currentRemoteDescription && pc.currentRemoteDescription.sdp;
+        if (rd) {
+          var vsec = rd.split('m=video')[1] || '';
+          var dir = (vsec.match(/a=(sendrecv|sendonly|recvonly|inactive)/) || [])[1] || '?';
+          var pt = ((vsec.split('\r\n')[0] || '').split(' ')[3]) || '';
+          var cod = (vsec.match(new RegExp('a=rtpmap:' + pt + ' ([^/\\r]+)')) || [])[1] || '?';
+          txt += ' · Antwort Video: ' + (rd.indexOf('m=video') < 0 ? 'fehlt' : dir + ' ' + cod + (vsec.indexOf('a=ssrc') >= 0 ? ' ssrc' : ' ohne-ssrc'));
+        }
         $('diag').textContent = txt;
       }).catch(function () { $('diag').textContent = txt; });
     }, 1500);
