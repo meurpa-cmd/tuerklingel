@@ -37,7 +37,7 @@
 </style>
 </head>
 <body>
-<header><b>Haustür</b> · <span id="sub">verbinde …</span> <small style="color:#444">v15</small><div id="diag" style="font-size:11px;color:#666;margin-top:4px;display:none"></div></header>
+<header><b>Haustür</b> · <span id="sub">verbinde …</span> <small style="color:#444">v16</small><div id="diag" style="font-size:11px;color:#666;margin-top:4px;display:none"></div></header>
 
 <div class="stage" id="stage">
   <video id="door" autoplay playsinline muted></video>
@@ -66,7 +66,14 @@
 <script>
 (function () {
   var $ = function (id) { return document.getElementById(id); };
-  var room = new URLSearchParams(location.hash.slice(1)).get('room');
+  var hp = new URLSearchParams(location.hash.slice(1));
+  var room = hp.get('room');
+  // Relay-Server (TURN), vom Tablet im Link mitgeschickt
+  var ICE = null;
+  try {
+    var ic = hp.get('ice');
+    if (ic) { ic = ic.replace(/-/g, '+').replace(/_/g, '/'); while (ic.length % 4) ic += '='; ICE = JSON.parse(decodeURIComponent(escape(atob(ic)))); }
+  } catch (e) {}
   var peer = null, call = null, mic = null, ended = false, ctrl = null, pinger = null;
 
   function show(text, spinning) {
@@ -148,7 +155,9 @@
         var vt = cv.captureStream(1).getVideoTracks()[0];
         if (vt) out.addTrack(vt);
       } catch (e) {}
-      peer = new Peer({ debug: 0 });
+      var po = { debug: 0 };
+      if (ICE) po.config = { iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }].concat(ICE) };
+      peer = new Peer(po);
       peer.on('open', function () {
         // Steuerleitung: jede Sekunde ein Lebenszeichen, beim Auflegen "bye"
         ctrl = peer.connect(room, { reliable: true });
@@ -220,6 +229,7 @@
           ' · ' + Math.round((inV.bytesReceived || 0) / 1024) + ' KB · ' + (codecs[inV.codecId] || '?');
         else txt += ' · kein Videoempfang';
         txt += ' · Ton: ' + (inA ? Math.round((inA.bytesReceived || 0) / 1024) + ' KB' : '–');
+        txt += ' · Relay: ' + (ICE ? 'ja' : 'nein') + ' · ICE: ' + pc.iceConnectionState;
         if (pair) txt += ' · Weg: ' + cands[pair.localCandidateId] + '/' + cands[pair.remoteCandidateId];
         var rd = pc.currentRemoteDescription && pc.currentRemoteDescription.sdp;
         if (rd) {

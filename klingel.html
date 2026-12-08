@@ -117,7 +117,7 @@
 <body>
 
 <div id="setup">Nicht eingerichtet: Kanal fehlt in der Adresse (#t=…)</div>
-<div id="ver" style="position:fixed;right:1vw;top:.8vh;font-size:1.6vh;color:#444">v15</div>
+<div id="ver" style="position:fixed;right:1vw;top:.8vh;font-size:1.6vh;color:#444">v16</div>
 
 <header class="name">
   <small>Willkommen</small>
@@ -173,6 +173,29 @@
 
   var $ = function (id) { return document.getElementById(id); };
   window.addEventListener('hashchange', function () { location.reload(); });
+
+  // ---------- Relay-Server (TURN) ----------
+  // In der Tablet-Adresse: mk=APPNAME:APIKEY (Metered) – die Server-Liste wird dann geladen.
+  // Oder: ice=… (Base64-JSON einer iceServers-Liste). Nichts davon steht im öffentlichen Code.
+  var ICE = null;
+  function b64e(s) { return btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+  function b64d(s) { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return decodeURIComponent(escape(atob(s))); }
+  function loadIce() {
+    var mk = p.get('mk'), ice = p.get('ice');
+    if (ice) { try { ICE = JSON.parse(b64d(ice)); } catch (e) {} return; }
+    if (!mk || mk.indexOf(':') < 0) return;
+    var app = mk.split(':')[0], key = mk.slice(app.length + 1);
+    fetch('https://' + app + '.metered.live/api/v1/turn/credentials?apiKey=' + encodeURIComponent(key))
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (list) { if (list && list.length) ICE = list; })
+      .catch(function () {});
+  }
+  loadIce(); setInterval(loadIce, 60 * 60 * 1000);
+  function peerOptions() {
+    var o = { debug: 0 };
+    if (ICE) o.config = { iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }].concat(ICE) };
+    return o;
+  }
   $('name').textContent = CFG.name;
   if (!CFG.topic) $('setup').style.display = 'block';
 
@@ -277,7 +300,8 @@
   function notifyPhone(room) {
     if (!CFG.topic) return Promise.reject(new Error('kein Kanal'));
     // ?r=… erzwingt jedes Mal die neueste Version der Handy-Seite (kein alter Zwischenspeicher)
-    var link = CFG.answerUrl + '?r=' + Date.now().toString(36) + '#room=' + room;
+    var link = CFG.answerUrl + '?r=' + Date.now().toString(36) + '#room=' + room +
+      (ICE ? '&ice=' + b64e(JSON.stringify(ICE)) : '');
     return fetch('https://ntfy.sh/', {
       method: 'POST',
       body: JSON.stringify({
@@ -312,6 +336,18 @@
       document.body.className = 'incall';
       $('selfview').srcObject = stream;
       call.answer(stream);
+      // Video sparsam: max. ~350 kbit/s (≈ 2,5 MB pro Minute) – schont das Relay-Kontingent
+      setTimeout(function () {
+        try {
+          (call.peerConnection.getSenders() || []).forEach(function (s) {
+            if (!s.track || s.track.kind !== 'video' || !s.getParameters) return;
+            var prm = s.getParameters();
+            if (!prm.encodings || !prm.encodings.length) prm.encodings = [{}];
+            prm.encodings[0].maxBitrate = 350000;
+            s.setParameters(prm).catch(function () {});
+          });
+        } catch (e) {}
+      }, 1500);
       call.on('stream', function (remote) { $('remote').srcObject = remote; });
       call.on('close', function () { resetToIdle('Gespräch beendet (Anruf geschlossen)'); });
       call.on('error', function (e) { resetToIdle('Verbindung unterbrochen (' + (e && (e.type || e.message) || 'Fehler') + ')'); });
@@ -378,7 +414,7 @@
     timers.push(gongLoop);
 
     var room = 'klingel-' + randomId(24);   // geheim, gilt nur für dieses eine Klingeln
-    peer = new Peer(room, { debug: 0 });
+    peer = new Peer(room, peerOptions());
     peer.on('open', function () {
       notifyPhone(room).catch(function () { resetToIdle('Klingel gerade nicht erreichbar', 10); });
     });
