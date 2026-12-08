@@ -37,7 +37,7 @@
 </style>
 </head>
 <body>
-<header><b>Haustür</b> · <span id="sub">verbinde …</span> <small style="color:#444">v12</small><div id="diag" style="font-size:11px;color:#666;margin-top:4px;display:none"></div></header>
+<header><b>Haustür</b> · <span id="sub">verbinde …</span> <small style="color:#444">v13</small><div id="diag" style="font-size:11px;color:#666;margin-top:4px;display:none"></div></header>
 
 <div class="stage" id="stage">
   <video id="door" autoplay playsinline muted></video>
@@ -177,8 +177,7 @@
 
   // Messanzeige: kommen Bilddaten an? (hilft bei der Fehlersuche)
   function startDiag(s) {
-    // Nur sichtbar mit &debug in der Adresse
-    if (!/debug/.test(location.hash)) return;
+    // Vorübergehend immer sichtbar (Fehlersuche Handy)
     $('diag').style.display = 'block';
     var iv = setInterval(function () {
       if (ended) { clearInterval(iv); return; }
