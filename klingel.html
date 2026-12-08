@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0f1115">
+<title>Klingel</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --panel: #181b21;
+    --text: #f2f0ea;
+    --muted: #9a9a94;
+    --accent: #e8b04a;
+    --accent-dark: #b9822a;
+    --live: #e5484d;
+    --ok: #46a758;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden;
+    background: var(--bg); color: var(--text);
+    font-family: "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    user-select: none; -webkit-user-select: none; touch-action: none;
+  }
+  body { display: flex; flex-direction: column; }
+
+  /* ---------- Namensschild ---------- */
+  .name {
+    flex: 0 0 auto; text-align: center; padding: 4vh 4vw 0;
+  }
+  .name small {
+    display: block; font-size: 2.2vh; letter-spacing: .4em; text-transform: uppercase;
+    color: var(--muted); margin-bottom: 1vh;
+  }
+  .name h1 {
+    margin: 0; font-weight: 700; font-size: 10vh; line-height: 1.05; letter-spacing: .02em;
+    color: var(--accent);
+  }
+  .name h1::after {
+    content: ""; display: block; width: 12vh; height: 3px; margin: 2.5vh auto 0;
+    background: var(--accent); border-radius: 2px;
+  }
+
+  /* ---------- Klingelknopf ---------- */
+  .middle { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; }
+  #bell {
+    width: 34vh; height: 34vh; border-radius: 50%; border: none; cursor: pointer;
+    background: radial-gradient(circle at 35% 30%, #f6cd74, var(--accent) 45%, var(--accent-dark));
+    color: #1b1404; font: inherit; font-size: 3.6vh; font-weight: 600; letter-spacing: .05em;
+    box-shadow: 0 0 0 1.4vh rgba(232,176,74,.12), 0 1.5vh 4vh rgba(0,0,0,.5);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1vh;
+    transition: transform .12s ease;
+  }
+  #bell:active { transform: scale(.95); }
+  #bell svg { width: 11vh; height: 11vh; }
+  #bell[disabled] { cursor: default; }
+  body:not(.ringing) #bell[disabled] { opacity: .55; }
+  .ringing #bell { animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse {
+    0%,100% { box-shadow: 0 0 0 1.4vh rgba(232,176,74,.12), 0 1.5vh 4vh rgba(0,0,0,.5); }
+    50%     { box-shadow: 0 0 0 4.5vh rgba(232,176,74,.05), 0 1.5vh 4vh rgba(0,0,0,.5); }
+  }
+  #status {
+    position: absolute; left: 0; right: 0; bottom: 17vh; text-align: center;
+    font-size: 3vh; color: var(--muted); min-height: 4vh;
+  }
+
+  /* ---------- Uhrzeit & Wetter ---------- */
+  .footer {
+    flex: 0 0 auto; display: flex; justify-content: space-between; align-items: flex-end;
+    padding: 0 5vw 4vh; gap: 4vw;
+  }
+  .clock { font-size: 9vh; font-weight: 700; color: var(--accent); line-height: 1; font-variant-numeric: tabular-nums; }
+  .date { font-size: 2.6vh; color: var(--muted); margin-top: 1vh; }
+  .weather { text-align: right; }
+  .weather .now { font-size: 7vh; font-weight: 700; line-height: 1; color: var(--accent); }
+  .date, .weather .desc, .name small { font-weight: 600; }
+  .weather .now span { font-size: 5.5vh; margin-right: 1.5vh; }
+  .weather .desc { font-size: 2.6vh; color: var(--muted); margin-top: 1vh; }
+
+  /* ---------- Gespräch läuft (gut sichtbar) ---------- */
+  #call {
+    position: fixed; inset: 0; display: none; flex-direction: column;
+    background: #000; border: 1.4vh solid var(--live);
+  }
+  .incall #call { display: flex; }
+  #call .banner {
+    background: var(--live); color: #fff; text-align: center;
+    font-size: 4vh; font-weight: 600; padding: 2vh 2vw;
+    display: flex; align-items: center; justify-content: center; gap: 2vh;
+  }
+  #call .dot { width: 2.4vh; height: 2.4vh; border-radius: 50%; background: #fff; animation: blink 1s infinite; }
+  @keyframes blink { 50% { opacity: .2; } }
+  #call .body { flex: 1; position: relative; display: flex; align-items: center; justify-content: center; }
+  #selfview { max-width: 100%; max-height: 100%; transform: scaleX(-1); }
+  #call .hint {
+    position: absolute; bottom: 3vh; left: 0; right: 0; text-align: center;
+    font-size: 3vh; color: #fff; text-shadow: 0 1px 6px #000;
+  }
+
+  /* ---------- Einrichtungs-Hinweis ---------- */
+  #setup {
+    position: fixed; top: 1.5vh; left: 50%; transform: translateX(-50%);
+    background: var(--live); color: #fff; padding: 1vh 2vw; border-radius: 1vh;
+    font-size: 2.2vh; display: none;
+  }
+
+  @media (orientation: portrait) {
+    .name h1 { font-size: 6.5vh; }
+    #bell { width: 28vh; height: 28vh; }
+    .clock { font-size: 7vh; }
+  }
+</style>
+</head>
+<body>
+
+<div id="setup">Nicht eingerichtet: Kanal fehlt in der Adresse (#t=…)</div>
+
+<header class="name">
+  <small>Willkommen</small>
+  <h1 id="name">Familie</h1>
+</header>
+
+<main class="middle">
+  <button id="bell" aria-label="Klingeln">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>
+    </svg>
+    <span id="bellLabel">Klingeln</span>
+  </button>
+</main>
+<div id="status"></div>
+
+<footer class="footer">
+  <div>
+    <div class="clock" id="clock">--:--</div>
+    <div class="date" id="date"></div>
+  </div>
+  <div class="weather">
+    <div class="now" id="wnow"></div>
+    <div class="desc" id="wdesc"></div>
+  </div>
+</footer>
+
+<section id="call">
+  <div class="banner"><span class="dot"></span>Gespräch läuft – Kamera &amp; Mikrofon sind an</div>
+  <div class="body">
+    <video id="selfview" autoplay playsinline muted></video>
+    <audio id="remote" autoplay></audio>
+    <div class="hint">Sie sind verbunden – bitte sprechen Sie</div>
+  </div>
+</section>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+(function () {
+  // ---------- Einstellungen aus der Adresse (#t=…&n=…&lat=…&lon=…) ----------
+  // Persönliche Daten stehen NUR in der Adresse auf dem Tablet, nicht im Code.
+  var p = new URLSearchParams(location.hash.slice(1));
+  var CFG = {
+    topic: p.get('t') || '',
+    name: p.get('n') || 'Familie',
+    lat: p.get('lat') || '49.25',
+    lon: p.get('lon') || '8.88',
+    answerUrl: p.get('a') || new URL('antwort.html', location.href).href,
+    ringTimeout: 60,   // Sekunden warten auf Annehmen
+    maxCall: 180,      // Sekunden maximale Gesprächsdauer
+    cooldown: 20       // Sekunden Pause nach einem Klingeln
+  };
+
+  var $ = function (id) { return document.getElementById(id); };
+  window.addEventListener('hashchange', function () { location.reload(); });
+  $('name').textContent = CFG.name;
+  if (!CFG.topic) $('setup').style.display = 'block';
+
+  // ---------- Bedienung sperren: kein Zoom, kein Kontextmenü, kein Markieren ----------
+  ['contextmenu', 'gesturestart', 'dblclick'].forEach(function (ev) {
+    document.addEventListener(ev, function (e) { e.preventDefault(); });
+  });
+  document.addEventListener('touchmove', function (e) { e.preventDefault(); }, { passive: false });
+
+  // Bildschirm wach halten
+  var wakeLock = null;
+  function keepAwake() {
+    if ('wakeLock' in navigator && document.visibilityState === 'visible') {
+      navigator.wakeLock.request('screen').then(function (l) { wakeLock = l; }).catch(function () {});
+    }
+  }
+  document.addEventListener('visibilitychange', keepAwake);
+  keepAwake();
+
+  // ---------- Uhr ----------
+  var days = ['Sonntag','Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag'];
+  var months = ['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function tick() {
+    var d = new Date();
+    $('clock').textContent = pad(d.getHours()) + ':' + pad(d.getMinutes());
+    $('date').textContent = days[d.getDay()] + ', ' + d.getDate() + '. ' + months[d.getMonth()];
+  }
+  tick(); setInterval(tick, 1000);
+
+  // ---------- Wetter (Open-Meteo, ohne Anmeldung) ----------
+  var WMO = {
+    0:['☀️','Klar'],1:['🌤️','Überwiegend klar'],2:['⛅','Teilweise bewölkt'],3:['☁️','Bedeckt'],
+    45:['🌫️','Nebel'],48:['🌫️','Reifnebel'],51:['🌦️','Leichter Niesel'],53:['🌦️','Niesel'],55:['🌧️','Starker Niesel'],
+    56:['🌧️','Gefrierender Niesel'],57:['🌧️','Gefrierender Niesel'],61:['🌦️','Leichter Regen'],63:['🌧️','Regen'],
+    65:['🌧️','Starker Regen'],66:['🌧️','Gefrierender Regen'],67:['🌧️','Gefrierender Regen'],71:['🌨️','Leichter Schnee'],
+    73:['🌨️','Schnee'],75:['❄️','Starker Schnee'],77:['🌨️','Schneegriesel'],80:['🌦️','Regenschauer'],81:['🌧️','Regenschauer'],
+    82:['⛈️','Heftige Schauer'],85:['🌨️','Schneeschauer'],86:['❄️','Schneeschauer'],95:['⛈️','Gewitter'],
+    96:['⛈️','Gewitter mit Hagel'],99:['⛈️','Gewitter mit Hagel']
+  };
+  function loadWeather() {
+    var url = 'https://api.open-meteo.com/v1/forecast?latitude=' + CFG.lat + '&longitude=' + CFG.lon +
+      '&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min&timezone=Europe%2FBerlin&forecast_days=1';
+    fetch(url).then(function (r) { return r.json(); }).then(function (j) {
+      var c = j.current, w = WMO[c.weather_code] || ['🌡️', ''];
+      var icon = (!c.is_day && (c.weather_code === 0 || c.weather_code === 1)) ? '🌙' : w[0];
+      $('wnow').innerHTML = '<span>' + icon + '</span>' + Math.round(c.temperature_2m) + '°';
+      $('wdesc').textContent = w[1] + ' · ' + Math.round(j.daily.temperature_2m_min[0]) + '° / ' +
+        Math.round(j.daily.temperature_2m_max[0]) + '°';
+    }).catch(function () { /* beim nächsten Mal erneut */ });
+  }
+  loadWeather(); setInterval(loadWeather, 15 * 60 * 1000);
+
+  // ---------- Gong (ohne Audiodatei) ----------
+  var actx = null;
+  function gong() {
+    try {
+      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      [[659.3, 0], [523.3, 0.45]].forEach(function (n) {
+        var o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime + n[1];
+        o.type = 'sine'; o.frequency.value = n[0];
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5, t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 1.2);
+        o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + 1.3);
+      });
+    } catch (e) {}
+  }
+
+  // ---------- Ablauf: Klingeln → Warten → Gespräch ----------
+  var state = 'idle', peer = null, call = null, localStream = null, timers = [];
+  function setStatus(t) { $('status').textContent = t || ''; }
+  function later(fn, s) { timers.push(setTimeout(fn, s * 1000)); }
+  function clearTimers() { timers.forEach(clearTimeout); timers = []; }
+  function randomId(n) {
+    var a = new Uint8Array(n), s = '', abc = 'abcdefghijkmnopqrstuvwxyz23456789';
+    crypto.getRandomValues(a); for (var i = 0; i < n; i++) s += abc[a[i] % abc.length];
+    return s;
+  }
+
+  function resetToIdle(msg, pause) {
+    clearTimers();
+    if (call) { try { call.close(); } catch (e) {} call = null; }
+    if (peer) { try { peer.destroy(); } catch (e) {} peer = null; }
+    if (localStream) { localStream.getTracks().forEach(function (t) { t.stop(); }); localStream = null; }
+    $('selfview').srcObject = null; $('remote').srcObject = null;
+    document.body.className = '';
+    state = 'cooldown';
+    $('bell').disabled = true;
+    $('bellLabel').textContent = 'Klingeln';
+    setStatus(msg || '');
+    later(function () {
+      state = 'idle'; $('bell').disabled = false; $('bellLabel').textContent = 'Klingeln'; setStatus('');
+    }, pause == null ? CFG.cooldown : pause);
+  }
+
+  function notifyPhone(room) {
+    if (!CFG.topic) return Promise.reject(new Error('kein Kanal'));
+    var link = CFG.answerUrl + '#room=' + room;
+    return fetch('https://ntfy.sh/', {
+      method: 'POST',
+      body: JSON.stringify({
+        topic: CFG.topic,
+        title: 'Es klingelt an der Tür',
+        message: 'Tippen zum Annehmen (' + new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr)',
+        priority: 5,
+        tags: ['bell'],
+        click: link,
+        actions: [{ action: 'view', label: 'Annehmen', url: link, clear: true }]
+      })
+    }).then(function (r) { if (!r.ok) throw new Error('ntfy ' + r.status); });
+  }
+
+  function startCall(incoming) {
+    // Erst JETZT – nach dem Annehmen am Handy – gehen Kamera und Mikrofon an.
+    clearTimers();
+    state = 'incall';
+    call = incoming;
+    navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+      audio: { echoCancellation: true, noiseSuppression: true }
+    }).then(function (stream) {
+      localStream = stream;
+      document.body.className = 'incall';
+      $('selfview').srcObject = stream;
+      call.answer(stream);
+      call.on('stream', function (remote) { $('remote').srcObject = remote; });
+      call.on('close', function () { resetToIdle('Gespräch beendet'); });
+      call.on('error', function () { resetToIdle('Verbindung unterbrochen'); });
+      var pc = call.peerConnection;
+      if (pc) pc.addEventListener('iceconnectionstatechange', function () {
+        if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'closed') resetToIdle('Verbindung unterbrochen');
+      });
+      later(function () { resetToIdle('Gespräch beendet'); }, CFG.maxCall);
+    }).catch(function () {
+      resetToIdle('Kamera nicht verfügbar');
+    });
+  }
+
+  function ring() {
+    if (state !== 'idle') return;
+    state = 'ringing';
+    $('bell').disabled = true;
+    $('bellLabel').textContent = 'Es klingelt …';
+    document.body.className = 'ringing';
+    setStatus('Bitte einen Moment warten …');
+    gong();
+
+    var room = 'klingel-' + randomId(24);   // geheim, gilt nur für dieses eine Klingeln
+    peer = new Peer(room, { debug: 0 });
+    peer.on('open', function () {
+      notifyPhone(room).catch(function () { resetToIdle('Klingel gerade nicht erreichbar', 10); });
+    });
+    peer.on('call', function (c) {
+      if (state !== 'ringing') { c.close(); return; }   // nur ein Gespräch, nur nach Klingeln
+      startCall(c);
+    });
+    peer.on('error', function () { if (state === 'ringing') resetToIdle('Klingel gerade nicht erreichbar', 10); });
+
+    later(function () {
+      if (state === 'ringing') resetToIdle('Leider ist gerade niemand erreichbar.', 15);
+    }, CFG.ringTimeout);
+  }
+
+  $('bell').addEventListener('click', ring);
+})();
+</script>
+</body>
+</html>
