@@ -289,10 +289,7 @@
     clearTimers();
     state = 'incall';
     call = incoming;
-    navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
-      audio: { echoCancellation: true, noiseSuppression: true }
-    }).then(function (stream) {
+    getMedia().then(function (stream) {
       localStream = stream;
       document.body.className = 'incall';
       $('selfview').srcObject = stream;
@@ -305,9 +302,29 @@
         if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'closed') resetToIdle('Verbindung unterbrochen');
       });
       later(function () { resetToIdle('Gespräch beendet'); }, CFG.maxCall);
-    }).catch(function () {
-      resetToIdle('Kamera nicht verfügbar');
+    }).catch(function (err) {
+      var why = err && (err.name || err.message) ? ' (' + (err.name || err.message) + ')' : '';
+      try { call.close(); } catch (e) {}
+      resetToIdle('Kamera nicht verfügbar' + why);
     });
+  }
+
+  // Kamera + Mikrofon holen; bei alten Geräten schrittweise einfachere Varianten probieren.
+  function getMedia() {
+    var md = navigator.mediaDevices;
+    if (!md || !md.getUserMedia) return Promise.reject(new Error('KeinZugriff'));
+    var tries = [
+      { video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: { echoCancellation: true, noiseSuppression: true } },
+      { video: true, audio: true },
+      { video: true, audio: false },
+      { video: false, audio: true }
+    ];
+    var lastErr = null;
+    function next(i) {
+      if (i >= tries.length) return Promise.reject(lastErr || new Error('unbekannt'));
+      return md.getUserMedia(tries[i]).catch(function (e) { lastErr = e; return next(i + 1); });
+    }
+    return next(0);
   }
 
   function ring() {
