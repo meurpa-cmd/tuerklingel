@@ -37,7 +37,7 @@
 </style>
 </head>
 <body>
-<header><b>Haustür</b> · <span id="sub">verbinde …</span></header>
+<header><b>Haustür</b> · <span id="sub">verbinde …</span> <small style="color:#444">v5</small></header>
 
 <div class="stage" id="stage">
   <video id="door" autoplay playsinline></video>
@@ -76,6 +76,7 @@
     if (ended) return; ended = true;
     if (call) { try { call.close(); } catch (e) {} }
     if (mic) mic.getTracks().forEach(function (t) { t.stop(); });
+    if (call && call.localStream) call.localStream.getTracks().forEach(function (t) { t.stop(); });
     setTimeout(function () { if (peer) try { peer.destroy(); } catch (e) {} }, 500);
     $('door').srcObject = null;
     document.body.classList.remove('live');
@@ -102,9 +103,18 @@
     })
     .then(function (stream) {
       mic = stream;
+      // Eine leere Bildspur mitschicken: Sonst handelt die Verbindung nur Ton aus,
+      // und das Kamerabild vom Tablet kommt nicht an.
+      var out = new MediaStream(mic.getAudioTracks());
+      try {
+        var cv = document.createElement('canvas'); cv.width = 16; cv.height = 16;
+        var cx = cv.getContext('2d'); cx.fillStyle = '#000'; cx.fillRect(0, 0, 16, 16);
+        var vt = cv.captureStream(1).getVideoTracks()[0];
+        if (vt) out.addTrack(vt);
+      } catch (e) {}
       peer = new Peer({ debug: 0 });
       peer.on('open', function () {
-        call = peer.call(room, mic);
+        call = peer.call(room, out, { constraints: { offerToReceiveAudio: true, offerToReceiveVideo: true } });
         if (!call) return end('Die Klingel ist nicht mehr erreichbar.');
         call.on('stream', function (s) {
           $('door').srcObject = s;
