@@ -37,7 +37,7 @@
 </style>
 </head>
 <body>
-<header><b>Haustür</b> · <span id="sub">verbinde …</span> <small style="color:#444">v13</small><div id="diag" style="font-size:11px;color:#666;margin-top:4px;display:none"></div></header>
+<header><b>Haustür</b> · <span id="sub">verbinde …</span> <small style="color:#444">v14</small><div id="diag" style="font-size:11px;color:#666;margin-top:4px;display:none"></div></header>
 
 <div class="stage" id="stage">
   <video id="door" autoplay playsinline muted></video>
@@ -86,6 +86,19 @@
     document.body.classList.remove('live');
     $('sub').textContent = 'beendet';
     show(text || 'Gespräch beendet.');
+  }
+
+  // Android öffnet den nächsten Klingel-Link oft im selben alten Tab – und dann hakt es.
+  // Darum nach dem Gespräch den Tab schließen; klappt das nicht, ihn leeren.
+  var cleaned = false;
+  function cleanupTab() {
+    if (cleaned) return; cleaned = true;
+    setTimeout(function () {
+      try { window.close(); } catch (e) {}
+      setTimeout(function () {
+        try { location.replace('beendet.html'); } catch (e) {}
+      }, 400);
+    }, 2500);
   }
 
   if (!room) { show('Kein Klingeln gefunden. Bitte die Benachrichtigung antippen.'); $('sub').textContent = '–'; return; }
@@ -166,7 +179,7 @@
           var pa = $('doorAudio').play();
           if (pa && pa.catch) pa.catch(function () { $('tap').style.display = 'flex'; });
         });
-        call.on('close', function () { end('Gespräch beendet (vom Tablet).'); });
+        call.on('close', function () { end('Gespräch beendet (vom Tablet).'); cleanupTab(); });
         call.on('error', function (e) { end('Verbindung unterbrochen (' + (e && (e.type || e.message) || 'Fehler') + ').'); });
         setTimeout(function () { if (!document.body.classList.contains('live') && !ended) end('Keine Verbindung – das Klingeln ist schon abgelaufen oder das Gespräch wurde beendet.'); }, 15000);
       });
@@ -178,7 +191,8 @@
 
   // Messanzeige: kommen Bilddaten an? (hilft bei der Fehlersuche)
   function startDiag(s) {
-    // Vorübergehend immer sichtbar (Fehlersuche Handy)
+    // Nur sichtbar mit &debug in der Adresse
+    if (!/debug/.test(location.hash)) return;
     $('diag').style.display = 'block';
     var iv = setInterval(function () {
       if (ended) { clearInterval(iv); return; }
@@ -221,7 +235,7 @@
     $('mute').classList.toggle('off', !t.enabled);
     $('muteLabel').textContent = t.enabled ? 'Mikro an' : 'Mikro aus';
   });
-  $('hangup').addEventListener('click', function () { end('Aufgelegt.'); });
+  $('hangup').addEventListener('click', function () { end('Aufgelegt.'); cleanupTab(); });
   window.addEventListener('pagehide', function () { end('Aufgelegt.'); });
 
   // Kein Auflegen beim bloßen Verstecken (das löste beim Öffnen aus der Benachrichtigung
