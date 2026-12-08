@@ -108,7 +108,11 @@
         if (!call) return end('Die Klingel ist nicht mehr erreichbar.');
         call.on('stream', function (s) {
           $('door').srcObject = s;
-          $('msg').style.display = 'none';
+          if (s.getVideoTracks().length === 0) {
+            show('🔊 Nur Ton – die Kamera am Tablet ist nicht verfügbar.');
+          } else {
+            $('msg').style.display = 'none';
+          }
           document.body.classList.add('live');
           $('sub').textContent = 'verbunden';
           var pr = $('door').play();

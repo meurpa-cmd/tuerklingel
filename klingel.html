@@ -117,7 +117,7 @@
 <body>
 
 <div id="setup">Nicht eingerichtet: Kanal fehlt in der Adresse (#t=…)</div>
-<div id="ver" style="position:fixed;right:1vw;top:.8vh;font-size:1.6vh;color:#444">v3</div>
+<div id="ver" style="position:fixed;right:1vw;top:.8vh;font-size:1.6vh;color:#444">v4</div>
 
 <header class="name">
   <small>Willkommen</small>
@@ -146,7 +146,7 @@
 </footer>
 
 <section id="call">
-  <div class="banner"><span class="dot"></span>Gespräch läuft – Kamera &amp; Mikrofon sind an</div>
+  <div class="banner"><span class="dot"></span><span id="bannerText">Gespräch läuft – Kamera &amp; Mikrofon sind an</span></div>
   <div class="body">
     <video id="selfview" autoplay playsinline muted></video>
     <audio id="remote" autoplay></audio>
@@ -242,7 +242,7 @@
   }
 
   // ---------- Ablauf: Klingeln → Warten → Gespräch ----------
-  var state = 'idle', peer = null, call = null, localStream = null, timers = [];
+  var state = 'idle', peer = null, call = null, localStream = null, timers = [], camErr = '';
   function setStatus(t) { $('status').textContent = t || ''; }
   function later(fn, s) { timers.push(setTimeout(fn, s * 1000)); }
   function clearTimers() { timers.forEach(clearTimeout); timers = []; }
@@ -292,6 +292,10 @@
     call = incoming;
     getMedia().then(function (stream) {
       localStream = stream;
+      var hasVideo = stream.getVideoTracks().length > 0, hasAudio = stream.getAudioTracks().length > 0;
+      $('bannerText').textContent = hasVideo && hasAudio ? 'Gespräch läuft – Kamera & Mikrofon sind an'
+        : hasVideo ? 'Gespräch läuft – Kamera ist an (Mikrofon nicht verfügbar)'
+        : 'Gespräch läuft – Mikrofon ist an (Kamera nicht verfügbar' + (camErr ? ': ' + camErr : '') + ')';
       document.body.className = 'incall';
       $('selfview').srcObject = stream;
       call.answer(stream);
@@ -322,9 +326,14 @@
       { video: false, audio: true }
     ];
     var lastErr = null;
+    camErr = '';
     function next(i) {
       if (i >= tries.length) return Promise.reject(lastErr || new Error('unbekannt'));
-      return md.getUserMedia(tries[i]).catch(function (e) { lastErr = e; return next(i + 1); });
+      return md.getUserMedia(tries[i]).catch(function (e) {
+        lastErr = e;
+        if (tries[i].video && !camErr) camErr = e.name || e.message || 'Fehler';
+        return next(i + 1);
+      });
     }
     return next(0);
   }
