@@ -117,7 +117,7 @@
 <body>
 
 <div id="setup">Nicht eingerichtet: Kanal fehlt in der Adresse (#t=…)</div>
-<div id="ver" style="position:fixed;right:1vw;top:.8vh;font-size:1.6vh;color:#444">v18</div>
+<div id="ver" style="position:fixed;right:1vw;top:.8vh;font-size:1.6vh;color:#444">v19</div>
 
 <header class="name">
   <small>Willkommen</small>
@@ -150,7 +150,7 @@
   <div class="body">
     <video id="selfview" autoplay playsinline muted></video>
     <audio id="remote" autoplay></audio>
-    <div class="hint">Sie sind verbunden – bitte sprechen Sie</div>
+    <div class="hint" id="hint">Sie sind verbunden – bitte sprechen Sie</div>
   </div>
 </section>
 
@@ -166,6 +166,7 @@
     lat: p.get('lat') || '49.25',
     lon: p.get('lon') || '8.88',
     answerUrl: p.get('a') || new URL('antwort.html', location.href).href,
+    ctl: p.get('c') || '',  // geheimer Steuerkanal für „Tür ansehen“ vom Handy (leer = aus)
     ringTimeout: 120,  // Sekunden warten auf Annehmen
     maxCall: 180,      // Sekunden maximale Gesprächsdauer
     cooldown: 20       // Sekunden Pause nach einem Klingeln
@@ -266,9 +267,23 @@
     } catch (e) {}
   }
 
+  // Kurzer, deutlich anderer Hinweiston: „Kamera geht jetzt an“
+  function camChime() {
+    try {
+      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      [[880, 0], [880, 0.25], [1175, 0.5]].forEach(function (n) {
+        var o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime + n[1];
+        o.type = 'triangle'; o.frequency.value = n[0];
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.35, t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+        o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + 0.25);
+      });
+    } catch (e) {}
+  }
+
   // ---------- Ablauf: Klingeln → Warten → Gespräch ----------
   var state = 'idle', peer = null, call = null, localStream = null, timers = [], camErr = '';
-  var ctrl = null, lastPing = 0, pingWatch = null;
+  var ctrl = null, lastPing = 0, pingWatch = null, mode = 'ring';
   // Fully-Bewegungserkennung braucht dieselbe Kamera: im Gespräch pausieren.
   function motion(on) {
     try {
@@ -304,7 +319,7 @@
     setStatus(msg || '');
     later(function () {
       state = 'idle'; $('bell').disabled = false; $('bellLabel').textContent = 'Klingeln'; setStatus('');
-    }, pause == null ? CFG.cooldown : pause);
+    }, pause != null ? pause : mode === 'look' ? 2 : CFG.cooldown);
   }
 
   function notifyPhone(room) {
@@ -340,10 +355,13 @@
       }
       localStream = stream;
       var hasVideo = stream.getVideoTracks().length > 0, hasAudio = stream.getAudioTracks().length > 0;
-      $('bannerText').textContent = hasVideo && hasAudio ? 'Gespräch läuft – Kamera & Mikrofon sind an'
-        : hasVideo ? 'Gespräch läuft – Kamera ist an (Mikrofon nicht verfügbar)'
-        : 'Gespräch läuft – Mikrofon ist an (Kamera nicht verfügbar' + (camErr ? ': ' + camErr : '') + ')';
+      var lead = mode === 'look' ? 'Live-Ansicht – ' + CFG.name + ' schaut zu – ' : 'Gespräch läuft – ';
+      $('bannerText').textContent = hasVideo && hasAudio ? lead + 'Kamera & Mikrofon sind an'
+        : hasVideo ? lead + 'Kamera ist an (Mikrofon nicht verfügbar)'
+        : lead + 'Mikrofon ist an (Kamera nicht verfügbar' + (camErr ? ': ' + camErr : '') + ')';
+      $('hint').textContent = mode === 'look' ? 'Zum Klingeln hier auf den Bildschirm tippen' : 'Sie sind verbunden – bitte sprechen Sie';
       document.body.className = 'incall';
+      if (mode === 'look') camChime();
       $('selfview').srcObject = stream;
       call.answer(stream);
       // Video sparsam: max. ~350 kbit/s (≈ 2,5 MB pro Minute) – schont das Relay-Kontingent
@@ -379,6 +397,7 @@
       later(function () { resetToIdle('Gespräch beendet'); }, CFG.maxCall);
     }).catch(function (err) {
       var why = err && (err.name || err.message) ? ' (' + (err.name || err.message) + ')' : '';
+      try { if (ctrl && ctrl.open) ctrl.send('nocam' + why); } catch (e) {}
       try { call.close(); } catch (e) {}
       resetToIdle('Kamera nicht verfügbar' + why);
     });
@@ -439,20 +458,7 @@
       if (state !== 'ringing') { c.close(); return; }   // nur ein Gespräch, nur nach Klingeln
       startCall(c);
     });
-    // Steuerleitung vom Handy: Lebenszeichen ("ping") und Auflegen ("bye")
-    peer.on('connection', function (dc) {
-      if ((state !== 'ringing' && state !== 'incall') || ctrl) { dc.close(); return; }
-      ctrl = dc;
-      lastPing = 0;   // erst zählen, wenn wirklich ein Lebenszeichen kam
-      dc.on('data', function (d) {
-        if (d === 'bye') resetToIdle('Gespräch beendet (aufgelegt)');
-        else lastPing = Date.now();
-      });
-      clearInterval(pingWatch);
-      pingWatch = setInterval(function () {
-        if (state === 'incall' && lastPing && Date.now() - lastPing > 12000) resetToIdle('Gespräch beendet (keine Lebenszeichen)');
-      }, 1000);
-    });
+    attachCtrl(peer, 'ringing');
     peer.on('error', function () { if (state === 'ringing') resetToIdle('Klingel gerade nicht erreichbar', 10); });
 
     later(function () {
@@ -460,7 +466,66 @@
     }, CFG.ringTimeout);
   }
 
-  $('bell').addEventListener('click', ring);
+  // Steuerleitung vom Handy: Lebenszeichen ("ping") und Auflegen ("bye")
+  function attachCtrl(pr, waitState) {
+    pr.on('connection', function (dc) {
+      if ((state !== waitState && state !== 'incall') || ctrl) { dc.close(); return; }
+      ctrl = dc;
+      lastPing = 0;   // erst zählen, wenn wirklich ein Lebenszeichen kam
+      dc.on('data', function (d) {
+        if (d === 'bye') resetToIdle('Gespräch beendet (aufgelegt)', mode === 'look' ? 2 : null);
+        else lastPing = Date.now();
+      });
+      clearInterval(pingWatch);
+      pingWatch = setInterval(function () {
+        if (state === 'incall' && lastPing && Date.now() - lastPing > 12000) resetToIdle('Gespräch beendet (keine Lebenszeichen)', mode === 'look' ? 2 : null);
+      }, 1000);
+    });
+  }
+
+  $('bell').addEventListener('click', function () { mode = 'ring'; ring(); });
+
+  // ---------- „Tür ansehen“ vom Handy ----------
+  // Das Handy schickt über den geheimen Steuerkanal eine Anfrage. Das Tablet schaltet dann
+  // den Bildschirm ein, spielt einen Hinweiston und zeigt – genau wie beim Gespräch – den
+  // roten Rahmen und das Banner „Live-Ansicht … Kamera & Mikrofon sind an“.
+  function look(room) {
+    if (state !== 'idle') return;
+    mode = 'look';
+    state = 'looking';
+    try { if (window.fully) fully.turnScreenOn(); } catch (e) {}
+    peer = new Peer(room, peerOptions());
+    peer.on('call', function (c) {
+      if (state !== 'looking') { c.close(); return; }
+      startCall(c);
+    });
+    attachCtrl(peer, 'looking');
+    peer.on('error', function () { if (state === 'looking') resetToIdle('', 2); });
+    later(function () { if (state === 'looking') resetToIdle('', 2); }, 40);
+  }
+
+  // Besucher tippt während der Live-Ansicht auf den Bildschirm → am Handy klingelt es
+  $('call').addEventListener('click', function () {
+    if (state !== 'incall' || mode !== 'look' || !ctrl) return;
+    try { ctrl.send('ring'); } catch (e) {}
+    gong();
+    $('hint').textContent = 'Geklingelt – bitte einen Moment warten …';
+  });
+
+  if (CFG.ctl && window.EventSource) {
+    var es = new EventSource('https://ntfy.sh/' + encodeURIComponent(CFG.ctl) + '/sse');
+    es.onmessage = function (ev) {
+      try {
+        var j = JSON.parse(ev.data);
+        if (j.event && j.event !== 'message') return;
+        var m = String(j.message || '').split(' ');
+        // Format: "look <raum> <zeit>" – nur frische Anfragen (max. 90 s alt)
+        if (m[0] !== 'look' || !/^schau-[a-z0-9]{24}$/.test(m[1] || '')) return;
+        if (Math.abs(Date.now() - Number(m[2])) > 90000) return;
+        look(m[1]);
+      } catch (e) {}
+    };
+  }
 
   // Selbst-Update: alle 5 Minuten nachsehen, ob es eine neuere Version gibt, und dann neu laden
   // (nur wenn gerade niemand klingelt oder spricht).

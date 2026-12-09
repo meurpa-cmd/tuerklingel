@@ -37,7 +37,7 @@
 </style>
 </head>
 <body>
-<header><b>Haustür</b> · <span id="sub">verbinde …</span> <small style="color:#444">v16</small><div id="diag" style="font-size:11px;color:#666;margin-top:4px;display:none"></div></header>
+<header><b>Haustür</b> · <span id="sub">verbinde …</span> <small style="color:#444">v19</small><div id="diag" style="font-size:11px;color:#666;margin-top:4px;display:none"></div></header>
 
 <div class="stage" id="stage">
   <video id="door" autoplay playsinline muted></video>
@@ -68,6 +68,12 @@
   var $ = function (id) { return document.getElementById(id); };
   var hp = new URLSearchParams(location.hash.slice(1));
   var room = hp.get('room');
+  // „Tür ansehen“: Handy startet selbst (Lesezeichen mit #look=1&c=<Steuerkanal>&ice=…)
+  var LOOK = hp.get('look') === '1' && !!hp.get('c');
+  if (LOOK) {
+    var ra = new Uint8Array(24), abc = 'abcdefghijkmnopqrstuvwxyz23456789'; room = 'schau-';
+    crypto.getRandomValues(ra); for (var ri = 0; ri < 24; ri++) room += abc[ra[ri] % abc.length];
+  }
   // Relay-Server (TURN), vom Tablet im Link mitgeschickt
   var ICE = null;
   try {
@@ -108,6 +114,7 @@
     }, 2500);
   }
 
+  if (LOOK) { $('sub').textContent = 'Live-Ansicht'; document.title = 'Tür ansehen'; }
   if (!room) { show('Kein Klingeln gefunden. Bitte die Benachrichtigung antippen.'); $('sub').textContent = '–'; return; }
 
 
@@ -155,14 +162,42 @@
         var vt = cv.captureStream(1).getVideoTracks()[0];
         if (vt) out.addTrack(vt);
       } catch (e) {}
+      if (LOOK && mic.getAudioTracks()[0] && !$('mute').disabled) {
+        // Beim Ansehen startet das Handy-Mikro stumm – zum Sprechen antippen
+        mic.getAudioTracks()[0].enabled = false;
+        $('mute').classList.add('off'); $('muteLabel').textContent = 'Mikro aus';
+      }
       var po = { debug: 0 };
       if (ICE) po.config = { iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }].concat(ICE) };
       peer = new Peer(po);
+      var started = Date.now(), retryPending = false;
       peer.on('open', function () {
+        if (!LOOK) return connect();
+        // Anfrage ans Tablet schicken, dann verbinden (Tablet braucht ein paar Sekunden)
+        show('Tablet wird geweckt …', true);
+        fetch('https://ntfy.sh/' + encodeURIComponent(hp.get('c')), {
+          method: 'POST', body: 'look ' + room + ' ' + Date.now()
+        }).then(function (r) {
+          if (!r.ok) throw new Error();
+          setTimeout(connect, 2500);
+        }).catch(function () { end('Anfrage konnte nicht gesendet werden (kein Netz?).'); });
+      });
+      function connect() {
+        if (ended) return;
+        if (ctrl) { try { ctrl.close(); } catch (e) {} }
+        if (call) { try { call.close(); } catch (e) {} }
         // Steuerleitung: jede Sekunde ein Lebenszeichen, beim Auflegen "bye"
         ctrl = peer.connect(room, { reliable: true });
         ctrl.on('open', function () {
+          clearInterval(pinger);
           pinger = setInterval(function () { try { ctrl.send('ping'); } catch (e) {} }, 1000);
+        });
+        ctrl.on('data', function (d) {
+          if (typeof d === 'string' && d.indexOf('nocam') === 0) { end('Die Kamera am Tablet ließ sich nicht einschalten' + d.slice(5) + '.'); return; }
+          if (d !== 'ring') return;
+          // Besucher hat während der Live-Ansicht aufs Tablet getippt
+          $('sub').textContent = '🔔 Besucher hat geklingelt!';
+          try { navigator.vibrate([400, 200, 400, 200, 400]); } catch (e) {}
         });
         ctrl.on('close', function () { clearInterval(pinger); });   // Steuerleitung weg ≠ Gespräch weg
         ctrl.on('error', function () { clearInterval(pinger); });
@@ -195,12 +230,27 @@
           var pa = $('doorAudio').play();
           if (pa && pa.catch) pa.catch(function () { $('tap').style.display = 'flex'; });
         });
-        call.on('close', function () { end('Gespräch beendet (vom Tablet).'); cleanupTab(); });
-        call.on('error', function (e) { end('Verbindung unterbrochen (' + (e && (e.type || e.message) || 'Fehler') + ').'); });
-        setTimeout(function () { if (!document.body.classList.contains('live') && !ended) end('Keine Verbindung – das Klingeln ist schon abgelaufen oder das Gespräch wurde beendet.'); }, 15000);
-      });
+        var myCall = call;
+        call.on('close', function () {
+          if (call !== myCall) return;   // alter Verbindungsversuch
+          end('Gespräch beendet (vom Tablet).'); cleanupTab();
+        });
+        call.on('error', function (e) { if (call === myCall) end('Verbindung unterbrochen (' + (e && (e.type || e.message) || 'Fehler') + ').'); });
+      }
+      setTimeout(function () {
+        if (!document.body.classList.contains('live') && !ended)
+          end(LOOK ? 'Das Tablet antwortet nicht (aus, kein WLAN oder gerade im Gespräch).'
+                   : 'Keine Verbindung – das Klingeln ist schon abgelaufen oder das Gespräch wurde beendet.');
+      }, LOOK ? 35000 : 15000);
       peer.on('error', function (e) {
-        end(e && e.type === 'peer-unavailable' ? 'Das Klingeln ist schon abgelaufen.' : 'Verbindung fehlgeschlagen.');
+        var unavailable = e && e.type === 'peer-unavailable';
+        // Beim Ansehen ist das Tablet evtl. noch nicht bereit → nochmal versuchen
+        if (LOOK && unavailable && !document.body.classList.contains('live') && Date.now() - started < 30000) {
+          show('Tablet wird geweckt …', true);
+          if (!retryPending) { retryPending = true; setTimeout(function () { retryPending = false; connect(); }, 2000); }
+          return;
+        }
+        end(unavailable ? (LOOK ? 'Das Tablet antwortet nicht.' : 'Das Klingeln ist schon abgelaufen.') : 'Verbindung fehlgeschlagen.');
       });
     })
     .catch(function () { end('Verbindung fehlgeschlagen.'); });
