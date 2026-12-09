@@ -117,7 +117,7 @@
 <body>
 
 <div id="setup">Nicht eingerichtet: Kanal fehlt in der Adresse (#t=…)</div>
-<div id="ver" style="position:fixed;right:1vw;top:.8vh;font-size:1.6vh;color:#444">v19</div>
+<div id="ver" style="position:fixed;right:1vw;top:.8vh;font-size:1.6vh;color:#444">v20</div>
 
 <header class="name">
   <small>Willkommen</small>
@@ -513,8 +513,12 @@
   });
 
   if (CFG.ctl && window.EventSource) {
-    var es = new EventSource('https://ntfy.sh/' + encodeURIComponent(CFG.ctl) + '/sse');
-    es.onmessage = function (ev) {
+    // Robust gegen Schlafphasen: ntfy schickt regelmäßig "keepalive". Bleibt das aus
+    // (Tablet hat geschlafen, WLAN war weg), wird neu verbunden und verpasste Anfragen
+    // der letzten 2 Minuten werden nachgeholt (since=…). Jede Anfrage nur einmal.
+    var es = null, lastEv = 0, lastTick = Date.now(), seen = {};
+    function onCtl(ev) {
+      lastEv = Date.now();
       try {
         var j = JSON.parse(ev.data);
         if (j.event && j.event !== 'message') return;
@@ -522,9 +526,31 @@
         // Format: "look <raum> <zeit>" – nur frische Anfragen (max. 90 s alt)
         if (m[0] !== 'look' || !/^schau-[a-z0-9]{24}$/.test(m[1] || '')) return;
         if (Math.abs(Date.now() - Number(m[2])) > 90000) return;
+        if (seen[m[1]] || state !== 'idle') return;
+        seen[m[1]] = Date.now();
         look(m[1]);
       } catch (e) {}
-    };
+    }
+    function ctlConnect() {
+      if (es) { try { es.close(); } catch (e) {} }
+      lastEv = Date.now();
+      es = new EventSource('https://ntfy.sh/' + encodeURIComponent(CFG.ctl) + '/sse?since=2m');
+      es.onmessage = onCtl;
+      es.addEventListener('open', function () { lastEv = Date.now(); });
+      es.addEventListener('keepalive', function () { lastEv = Date.now(); });
+    }
+    ctlConnect();
+    setInterval(function () {
+      var now = Date.now();
+      var slept = now - lastTick > 20000;      // Timer lief lange nicht → Gerät hat geschlafen
+      lastTick = now;
+      for (var k in seen) if (now - seen[k] > 600000) delete seen[k];
+      if (state !== 'idle') return;
+      if (slept || now - lastEv > 75000) ctlConnect();
+    }, 5000);
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden && state === 'idle') ctlConnect();
+    });
   }
 
   // Selbst-Update: alle 5 Minuten nachsehen, ob es eine neuere Version gibt, und dann neu laden

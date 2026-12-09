@@ -37,7 +37,7 @@
 </style>
 </head>
 <body>
-<header><b>Haustür</b> · <span id="sub">verbinde …</span> <small style="color:#444">v19</small><div id="diag" style="font-size:11px;color:#666;margin-top:4px;display:none"></div></header>
+<header><b>Haustür</b> · <span id="sub">verbinde …</span> <small style="color:#444">v20</small><div id="diag" style="font-size:11px;color:#666;margin-top:4px;display:none"></div></header>
 
 <div class="stage" id="stage">
   <video id="door" autoplay playsinline muted></video>
@@ -175,11 +175,19 @@
         if (!LOOK) return connect();
         // Anfrage ans Tablet schicken, dann verbinden (Tablet braucht ein paar Sekunden)
         show('Tablet wird geweckt …', true);
-        fetch('https://ntfy.sh/' + encodeURIComponent(hp.get('c')), {
-          method: 'POST', body: 'look ' + room + ' ' + Date.now()
-        }).then(function (r) {
-          if (!r.ok) throw new Error();
+        function ask() {
+          return fetch('https://ntfy.sh/' + encodeURIComponent(hp.get('c')), {
+            method: 'POST', body: 'look ' + room + ' ' + Date.now()
+          }).then(function (r) { if (!r.ok) throw new Error(); });
+        }
+        ask().then(function () {
           setTimeout(connect, 2500);
+          // Schläft das Tablet tief, verpasst es die erste Anfrage evtl. → alle 10 s wiederholen
+          var again = setInterval(function () {
+            if (ended || document.body.classList.contains('live') || Date.now() - started > 50000) { clearInterval(again); return; }
+            $('sub').textContent = 'Tablet schläft noch – wird erneut geweckt …';
+            ask().catch(function () {});
+          }, 10000);
         }).catch(function () { end('Anfrage konnte nicht gesendet werden (kein Netz?).'); });
       });
       function connect() {
@@ -241,11 +249,11 @@
         if (!document.body.classList.contains('live') && !ended)
           end(LOOK ? 'Das Tablet antwortet nicht (aus, kein WLAN oder gerade im Gespräch).'
                    : 'Keine Verbindung – das Klingeln ist schon abgelaufen oder das Gespräch wurde beendet.');
-      }, LOOK ? 35000 : 15000);
+      }, LOOK ? 65000 : 15000);
       peer.on('error', function (e) {
         var unavailable = e && e.type === 'peer-unavailable';
         // Beim Ansehen ist das Tablet evtl. noch nicht bereit → nochmal versuchen
-        if (LOOK && unavailable && !document.body.classList.contains('live') && Date.now() - started < 30000) {
+        if (LOOK && unavailable && !document.body.classList.contains('live') && Date.now() - started < 60000) {
           show('Tablet wird geweckt …', true);
           if (!retryPending) { retryPending = true; setTimeout(function () { retryPending = false; connect(); }, 2000); }
           return;
